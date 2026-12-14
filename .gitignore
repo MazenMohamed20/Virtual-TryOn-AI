@@ -4,3 +4,7 @@ __pycache__/
 venv/
 .env
 external/IDM-VTON/
+weights/
+outputs/
+out.png
+before_out.png
