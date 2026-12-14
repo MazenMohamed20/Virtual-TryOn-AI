@@ -52,6 +52,10 @@ class Settings:
     nsfw_reject_at: float = field(default_factory=lambda: _float("TRYON_NSFW_REJECT_AT", 0.60))
 
     max_queue_wait_s: float = field(default_factory=lambda: _float("TRYON_MAX_QUEUE_WAIT_S", 120.0))
+    # How many candidates one request generates. Each candidate is a separate
+    # pass, so time and VRAM stay flat as this grows, and the winner is chosen
+    # by code, never by eye.
+    candidates: int = field(default_factory=lambda: _int("TRYON_CANDIDATES", 3))
     preload: bool = field(default_factory=lambda: os.environ.get("TRYON_PRELOAD", "") not in ("", "0", "false"))
 
     @property
