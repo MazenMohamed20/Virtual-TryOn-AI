@@ -1,65 +1,277 @@
-# Virtual Try-On AI
+# Virtual Try-On
 
-A virtual try-on project aimed at IDM-VTON, at the plumbing stage. What the repo does today is validate inputs and check the environment. The model itself is not connected, and `inference.py` stops with an explicit error instead of producing an image.
+Put a garment on a person and leave the person alone. You upload a photo of a
+person and a photo of a garment; the service returns the same person wearing
+that garment, at the same pose, with the same face, hands and body. It runs
+locally on one consumer GPU, behind a FastAPI service, with a small web page in
+front of it.
 
-## What runs
+The repository started as an IDM-VTON skeleton that never produced an image.
+The model is now FASHN VTON v1.5, the pipeline is wired end to end, and every
+result comes back with a measured body-preservation score.
 
-| Script | What it does |
-| --- | --- |
-| `src/tryon/image_utils.py` | loads, prepares and saves images |
-| `src/tryon/checkpoint_check.py` | looks for the five IDM-VTON checkpoint files and reports their size |
-| `src/tryon/inference.py` | validates the person and garment images, checks CUDA, then stops |
-| `test_image_utils.py` | loads both sample images, prepares the person to 768x1024 and saves a JPEG |
+## What it does
 
-`inference.py` takes `--person`, `--garment`, `--steps` (default 30) and `--seed` (default 42). It rejects an image under 64 px on a side, prints the Python and PyTorch versions, requires CUDA, requires `external/IDM-VTON/inference.py` to exist, prints a summary of the inputs, and then raises `Model execution is not connected yet`.
+1. You send two photos to `POST /tryon`, or drop them on the page at `/`.
+2. Two checks run before anything else: is there really a person in the photo,
+   and is the content acceptable. A rejected photo never reaches the model.
+3. The person photo is fitted onto the model canvas without distortion.
+4. FASHN VTON v1.5 generates the try-on.
+5. The result is compared with the person photo outside the garment region and
+   comes back with a score out of 100.
 
-## Image handling
+## Why this model
 
-`load_image` accepts jpg, jpeg, png and webp up to 20 MB, applies the EXIF orientation and returns RGB. `prepare_image` thumbnails to a target size with Lanczos, so proportions are kept. `save_image` writes JPEG at quality 95 or PNG, and creates the parent directory when it is missing.
+FASHN VTON v1.5, released January 2026 under Apache-2.0.
 
-## Checkpoints
+It generates in pixel space instead of latent space, which keeps garment
+texture, logos and patterns sharp, and it is **maskless by default**: there is
+no segmentation mask telling it where the shirt may appear. That design choice
+is the reason it fits this project. A mask forces the model to repaint a fixed
+region and leaves everything else alone, but it also erases body-specific
+detail inside that region and stops a loose garment from taking its natural
+shape. Without a mask, the model has to learn which parts of a person should
+not change.
 
-`checkpoint_check.py` expects these under `external/IDM-VTON/`, each at least 100 MB:
+The numbers: 972M parameters, MMDiT, 576x864 output, bf16 on Ampere and newer
+(an RTX 3060 qualifies), about 2 GB of weights, and the pipeline brings DWPose
+for pose keypoints plus FASHN's human parser for body labels.
 
-| Component | Path |
-| --- | --- |
-| DensePose | `ckpt/densepose/model_final_162be9.pkl` |
-| Human parsing ATR | `ckpt/humanparsing/parsing_atr.onnx` |
-| Human parsing LIP | `ckpt/humanparsing/parsing_lip.onnx` |
-| OpenPose | `ckpt/openpose/ckpts/body_pose_model.pth` |
-| IP-Adapter | `ckpt/ip_adapter/ip-adapter-plus_sdxl_vit-h.bin` |
+What the repo used to target, IDM-VTON (2024), is the older generation: latent
+space, mask-based, and it needs DensePose and a body model on top. FitDiT and
+Leffa both score well on the published fidelity benchmarks, but they are
+mask-based as well, and the thing being asked for here is precisely the part a
+mask makes hard.
 
-It prints `FOUND`, `MISSING` or `INCOMPLETE?` per file, then a count, and says itself that file size alone does not prove integrity.
+This is a design argument, not a benchmark I ran. No try-on model has been
+compared on your photos in this repo. If you want that comparison, run
+`python -m tryon.inference` with the same two photos on each model and compare
+the scores and the images.
 
-## Vendored SMPLify
+## How a request flows
 
-`mpips_smplify_public_v2/` is the public SMPLify code from the Max Planck Institute for Intelligent Systems, kept as it came: `fit_3d.py` plus `lib/` with the capsule body and chest models, the mixture prior, the robustifiers and sphere collisions. The `src/` code does not import it yet. It carries its own licence terms, and it needs the SMPL body model, which is downloaded after registration on the MPI site and is not included here.
-
-## Run it
-
-```bash
-pip install -r requirements.txt
-python src/tryon/checkpoint_check.py
-python test_image_utils.py
-python src/tryon/inference.py --person data/human/person.webp --garment data/garments/shirt.jpg
+```
+upload -> decode and validate -> gates -> letterbox to 576x864 -> model -> score -> JSON
 ```
 
-The first two run on CPU. `inference.py` stops on a machine without CUDA, by design.
+The gates are the part that keeps the model honest:
+
+| Check | Model | What it refuses |
+| --- | --- | --- |
+| Person | torchvision Faster R-CNN (MobileNetV3, COCO) | no person, a product shot, a landscape, a person too small in the frame |
+| Content | Falconsai/nsfw_image_detection (ViT) | sexual or explicit images, on both uploads |
+| Category | CLIP ViT-B/32 zero-shot | nothing: it reads tops / bottoms / one-pieces off the garment photo |
+
+All three run on the CPU by default (`TRYON_GATE_DEVICE`), so they never take
+VRAM away from the try-on model. They are small, they download once, and they
+need no API key and no network after the first run.
+
+Every rule lives in one function, `validate_request` in `src/tryon/gates.py`.
+The API and the command line both call it, and nothing else calls the model.
+
+A refusal is a normal 422 with a reason you can act on:
+
+```json
+{
+  "error": {
+    "code": "no_person",
+    "message": "No person was found in the person photo, so there is nothing to dress.",
+    "hint": "Use a photo of a person standing or sitting, showing at least the upper body. Product shots, landscapes and objects are refused.",
+    "details": { "person_score": 0.11, "reason": "no person detected (best person score 0.11)" }
+  }
+}
+```
+
+## The body-preservation score
+
+Asking a diffusion model not to change the body is not the same as proving it
+did not. So every result is measured.
+
+The person photo is parsed into body parts (face, hair, arms, hands, legs,
+torso, background), the garment region for the chosen category is masked out
+and dilated by 10 px, and the person photo is compared with the result over
+every remaining pixel using SSIM. The API returns the overall number, a
+per-region breakdown, and the coverage of each region, so a region that is not
+in frame is reported as unscored instead of being counted as a perfect 100.
+
+| Score | Verdict | Meaning |
+| --- | --- | --- |
+| 95 to 100 | preserved | untouched pixels are effectively identical |
+| 88 to 95 | minor drift | small texture changes outside the garment |
+| below 88 | changed | the model rewrote part of the person |
+
+The number is pixel similarity, not identity recognition. A region the model
+redraws with a slightly different texture will dip even when the person looks
+the same to you, and a face turned away from the camera carries less signal
+than a face looking at it. Treat it as a tripwire for "the model started
+editing the person", not as a face match.
+
+## Quick start
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+# weights: about 2 GB, plus ~244 MB for the human parser on first use
+python scripts/download_weights.py --weights-dir ./weights
+
+# one try-on from the command line, no server
+python -m tryon.inference \
+  --person data/human/person.webp \
+  --garment data/garments/shirt.jpg \
+  --out out.png
+
+# or the service and the page
+python app.py
+# open http://127.0.0.1:8000
+```
+
+`scripts/download_weights.py` pulls the model and the two DWPose files from
+Hugging Face into `./weights`. The human parser downloads itself on the first
+request and lands in the Hugging Face cache.
+
+Configuration is environment variables, all optional:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TRYON_WEIGHTS_DIR` | `weights` | where the model weights live |
+| `TRYON_DEVICE` | `auto` | `cuda`, `cpu`, or `auto` |
+| `TRYON_GATE_DEVICE` | `cpu` | device for the three gate models |
+| `TRYON_MAX_UPLOAD_MB` | `20` | upload size limit |
+| `TRYON_PERSON_MIN_SCORE` | `0.60` | person-detection confidence floor |
+| `TRYON_PERSON_MIN_HEIGHT_RATIO` | `0.25` | person must fill this share of the frame height |
+| `TRYON_NSFW_REJECT_AT` | `0.60` | content-check rejection threshold |
+| `TRYON_MAX_QUEUE_WAIT_S` | `120` | how long a second request waits for the GPU |
+
+## API
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/` | the web page: drop both photos, before/after slider, score |
+| `GET` | `/health` | model, device, GPU name and VRAM, the active limits |
+| `GET` | `/categories` | the three categories and whether auto-detect is on |
+| `POST` | `/tryon` | the try-on itself |
+| `GET` | `/docs` | generated OpenAPI documentation |
+
+`POST /tryon` takes multipart form data:
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `person` | file | required |
+| `garment` | file | required |
+| `category` | `tops`, `bottoms`, `one-pieces`, `auto` | `auto` |
+| `garment_photo_type` | `model`, `flat-lay`, `auto` | `auto` |
+| `seed` | int | `42` |
+| `num_timesteps` | int, 20 fast / 30 balanced / 50 quality | `30` |
+| `guidance_scale` | float | `1.5` |
+
+It returns JSON. The image is base64 PNG, and `person` is the person photo on
+the same canvas, so the two can be compared or slid between directly.
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/tryon \
+  -F person=@data/human/person.webp \
+  -F garment=@data/garments/shirt.jpg \
+  -F category=auto \
+  | jq -r '.image' | base64 -d > result.png
+```
+
+```json
+{
+  "image": "iVBORw0KGgo...",
+  "person": "iVBORw0KGgo...",
+  "mime": "image/png",
+  "size": { "width": 576, "height": 864 },
+  "category": "tops",
+  "category_confidence": 0.93,
+  "category_scores": { "tops": 0.93, "bottoms": 0.05, "one-pieces": 0.02 },
+  "garment_photo_type": "flat-lay",
+  "body_preservation": {
+    "score": 97.4,
+    "verdict": "preserved",
+    "method": "SSIM between the person photo and the result over every pixel outside the garment region (human parsing labels, garment area dilated 10 px)",
+    "regions": {
+      "face_and_hair": { "score": 98.1, "coverage": 0.11, "scored": true },
+      "hands": { "score": 96.8, "coverage": 0.01, "scored": true },
+      "arms": { "score": 97.9, "coverage": 0.06, "scored": true },
+      "legs_and_feet": { "score": 99.0, "coverage": 0.14, "scored": true },
+      "background": { "score": 96.2, "coverage": 0.33, "scored": true }
+    },
+    "garment_coverage": 0.35
+  },
+  "device": "cuda",
+  "dtype": "bfloat16",
+  "vram_peak_mb": 6400.0,
+  "timings_ms": { "decode": 41.0, "person_gate": 120.0, "inference": 5400.0, "scoring": 380.0 }
+}
+```
+
+The numbers above show the shape of the response, not a measurement from this
+repository. The service reports the real ones per request.
+
+## Speed and memory on a 12 GB card
+
+The model weights are about 2 GB in bf16 and the canvas is 576x864, so the
+weight footprint leaves most of a 3060 free; the peaks come from attention
+activations at that resolution and from classifier-free guidance, which runs
+two passes per step. `vram_peak_mb` in the response is the honest number for
+your machine, measured with `torch.cuda.max_memory_allocated()`. The three
+gate models are pinned to the CPU by default so they do not compete for VRAM.
+
+One request runs at a time. The GPU is guarded by a lock, and a second caller
+waits up to `TRYON_MAX_QUEUE_WAIT_S` before getting a 503.
+
+## Tests
+
+```bash
+python -m pytest tests -q
+```
+
+The tests do not need a GPU and do not download anything. They use a stub
+engine and fake gates to check the HTTP contract, the order the gates run in,
+that a refused image never reaches the model, the score's behaviour on
+identical, garment-only and face-edited images, and the upload validation.
 
 ## Layout
 
 | Path | What is in it |
 | --- | --- |
-| `src/tryon/` | image utilities, checkpoint check, the inference entry point |
-| `src/human/config.py` | empty, reserved for the body model configuration |
-| `data/human/person.webp`, `data/garments/shirt.jpg` | the two sample inputs |
-| `data/outputs/person_prepared.jpg` | output of `test_image_utils.py` |
-| `mpips_smplify_public_v2/` | vendored SMPLify code |
+| `app.py` | entry point, puts `src/` on the path and runs the app |
+| `src/tryon/service.py` | FastAPI app, routes, error handling |
+| `src/tryon/gates.py` | the person, content and category checks, and `validate_request` |
+| `src/tryon/engine.py` | the FASHN VTON v1.5 wrapper |
+| `src/tryon/scoring.py` | the body-preservation score |
+| `src/tryon/image_utils.py` | loading, validation, canvas geometry, base64 |
+| `src/tryon/config.py` | settings from environment variables |
+| `src/tryon/static/index.html` | the page |
+| `src/tryon/inference.py` | command-line try-on |
+| `tests/` | pytest suite, no GPU needed |
+| `data/human/person.webp`, `data/garments/shirt.jpg` | sample inputs |
 
 ## Limits
 
-- No try-on result. The model pipeline is not connected and no output image is produced.
-- `external/IDM-VTON` is not in the repo. The official IDM-VTON code and the checkpoints have to be fetched separately.
-- `requirements.txt` lists floors, not tested pins: Pillow and torch, the two packages the code imports. torchvision and numpy are not imported anywhere yet; they belong to the IDM-VTON step that is not connected.
-- `__pycache__` directories with `.pyc` files are committed. A `.gitignore` now covers them, so new ones are not added, but the committed copies are still in the repository.
+- Output is 576x864, the model's native canvas. Anything larger is upscaled
+  after the fact, not generated at that size.
+- The score measures pixel similarity on the untouched pixels. It is a
+  tripwire, not a face-identity check.
+- The gates are small models with real failure modes: a person seen from
+  behind, a heavy occluder, or a very unusual crop can fail the person check,
+  and the CLIP category guess is a guess. Every gate has an override: pass
+  `category` explicitly, and the thresholds are environment variables.
+- One GPU, one request at a time. There is no batching and no job queue that
+  survives a restart.
+- Nothing is stored. Uploads are processed in memory and discarded, and no
+  image is written to disk by the service.
+- `mpips_smplify_public_v2/` and `src/tryon/checkpoint_check.py` are left from
+  the IDM-VTON plan and are not used by the service. `checkpoint_check.py`
+  checks for IDM-VTON checkpoint files that this pipeline never reads.
+- The human parser weights ship under FASHN's own licence, not Apache-2.0.
+  Read it before commercial use.
 
+## Licences
+
+The try-on model is Apache-2.0. DWPose and YOLOX inside the pipeline are
+Apache-2.0. The NSFW classifier (Falconsai) is Apache-2.0, CLIP is MIT, and
+torchvision is BSD-3-Clause. The FASHN human parser is distributed under
+FASHN's own terms.
