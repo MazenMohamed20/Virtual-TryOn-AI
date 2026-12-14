@@ -1,94 +1,92 @@
+"""Command line: one try-on from two files, no server.
 
-from pathlib import Path
+    python -m tryon.inference --person data/human/person.webp \
+        --garment data/garments/shirt.jpg --out out.png
+
+It runs exactly what the API runs: the same gates, the same model, the same
+score. Useful for checking the install before starting the server.
+"""
+
+from __future__ import annotations
+
 import argparse
+import json
 import sys
+from pathlib import Path
 
-import torch
 from PIL import Image
 
+from .config import default_settings
+from .engine import FashnEngine
+from .errors import TryOnError
+from .gates import build_gates, validate_request
+from .image_utils import letterbox, load_image, save_image
+from .scoring import body_preservation
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-IDM_VTON_ROOT = PROJECT_ROOT / "external" / "IDM-VTON"
 
-PERSON_IMAGE = PROJECT_ROOT / "data" / "human" / "person.webp"
-GARMENT_IMAGE = PROJECT_ROOT / "data" / "garments" / "shirt.jpg"
-OUTPUT_DIR = PROJECT_ROOT / "data" / "outputs"
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run one virtual try-on.")
+    parser.add_argument("--person", required=True, help="photo of the person")
+    parser.add_argument("--garment", required=True, help="photo of the garment")
+    parser.add_argument("--out", default="out.png", help="where to write the result")
+    parser.add_argument("--category", default="auto", choices=["auto", "tops", "bottoms", "one-pieces"])
+    parser.add_argument("--garment-photo-type", default="auto", choices=["auto", "model", "flat-lay"])
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--steps", type=int, default=30, help="20 fast, 30 balanced, 50 quality")
+    parser.add_argument("--guidance", type=float, default=1.5)
+    parser.add_argument("--weights-dir", default=None, help="defaults to TRYON_WEIGHTS_DIR or ./weights")
+    args = parser.parse_args(argv)
 
-
-def validate_image(path: Path, label: str) -> Image.Image:
-    if not path.is_file():
-        raise FileNotFoundError(f"{label} image not found: {path}")
+    settings = default_settings()
+    if args.weights_dir:
+        settings = type(settings)(**{**settings.__dict__, "weights_dir": Path(args.weights_dir)})
 
     try:
-        with Image.open(path) as image:
-            image.load()
-            result = image.convert("RGB")
-    except Exception as exc:
-        raise ValueError(f"Cannot read {label} image: {path}") from exc
+        person = load_image(args.person)
+        garment = load_image(args.garment)
 
-    if result.width < 64 or result.height < 64:
-        raise ValueError(f"{label} image is too small: {result.size}")
+        checked = validate_request(
+            person,
+            garment,
+            category=args.category,
+            garment_photo_type=args.garment_photo_type,
+            gates=build_gates(settings),
+            settings=settings,
+        )
+        print(f"category: {checked.category} ({checked.category_confidence:.0%} confident)")
+        print(f"garment photo: {checked.garment_photo_type}")
 
-    print(f"{label}: {result.width}x{result.height}")
-    return result
-
-
-def check_environment() -> None:
-    print(f"Python: {sys.executable}")
-    print(f"PyTorch: {torch.__version__}")
-    print(f"CUDA available: {torch.cuda.is_available()}")
-
-    if not torch.cuda.is_available():
-        raise RuntimeError(
-            "CUDA is unavailable in this Python environment. "
-            "Activate .venv-vton and install the compatible CUDA "
-            "build of PyTorch before running inference."
+        engine = FashnEngine(settings)
+        result = engine.run(
+            checked.person,
+            checked.garment,
+            category=checked.category,
+            garment_photo_type=checked.garment_photo_type,
+            seed=args.seed,
+            num_timesteps=args.steps,
+            guidance_scale=args.guidance,
         )
 
-    print(f"GPU: {torch.cuda.get_device_name(0)}")
+        canvas = letterbox(checked.person, settings.output_size)
+        score = body_preservation(canvas, result.image, result.labels, checked.category)
 
+        save_image(result.image, args.out)
+        save_image(canvas, str(Path(args.out).with_name("before_" + Path(args.out).name)))
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Virtual-TryOn-AI inference entry point"
-    )
-    parser.add_argument("--person", type=Path, default=PERSON_IMAGE)
-    parser.add_argument("--garment", type=Path, default=GARMENT_IMAGE)
-    parser.add_argument("--steps", type=int, default=30)
-    parser.add_argument("--seed", type=int, default=42)
-    args = parser.parse_args()
+        print(f"inference: {result.seconds:.1f} s on {result.device} ({result.dtype})")
+        if result.vram_peak_mb:
+            print(f"peak VRAM: {result.vram_peak_mb:.0f} MB")
+        print(f"body preservation: {score['score']}/100 ({score['verdict']})")
+        print(json.dumps(score["regions"], indent=2))
+        print(f"wrote {args.out} and before_{Path(args.out).name}")
+        return 0
 
-    if args.steps < 1:
-        parser.error("--steps must be at least 1")
-
-    person = validate_image(args.person, "Person")
-    garment = validate_image(args.garment, "Garment")
-
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    print("\n--- Environment ---")
-    check_environment()
-
-    if not (IDM_VTON_ROOT / "inference.py").is_file():
-        raise FileNotFoundError(
-            f"Official IDM-VTON inference script not found: {IDM_VTON_ROOT}"
-        )
-
-    print("\n--- Input validation complete ---")
-    print(f"Person image: {args.person.resolve()}")
-    print(f"Garment image: {args.garment.resolve()}")
-    print(f"Output directory: {OUTPUT_DIR.resolve()}")
-    print(f"Requested inference steps: {args.steps}")
-    print(f"Random seed: {args.seed}")
-    print(f"Input dimensions: person={person.size}, garment={garment.size}")
-
-    raise RuntimeError(
-        "Model execution is not connected yet. "
-        "The official IDM-VTON pipeline requires pose, mask, "
-        "garment preprocessing and model components. "
-        "No output image was generated."
-    )
+    except TryOnError as exc:
+        print(f"refused: {exc.message}", file=sys.stderr)
+        if exc.hint:
+            print(f"hint: {exc.hint}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
