@@ -21,7 +21,7 @@ from .engine import FashnEngine
 from .errors import TryOnError
 from .gates import build_gates, validate_request
 from .image_utils import letterbox, load_image, save_image
-from .scoring import body_preservation
+from .scoring import added_detail, body_preservation, choose_candidate
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -57,27 +57,53 @@ def main(argv: list[str] | None = None) -> int:
         print(f"garment photo: {checked.garment_photo_type}")
 
         engine = FashnEngine(settings)
-        result = engine.run(
+        count = max(1, settings.candidates)
+        seeds = [args.seed + offset for offset in range(count)]
+        results = engine.run_many(
             checked.person,
             checked.garment,
             category=checked.category,
             garment_photo_type=checked.garment_photo_type,
-            seed=args.seed,
+            seeds=seeds,
             num_timesteps=args.steps,
             guidance_scale=args.guidance,
         )
 
         canvas = letterbox(checked.person, settings.output_size)
-        score = body_preservation(canvas, result.image, result.labels, checked.category)
+        candidates = [
+            {
+                "index": index,
+                "seed": candidate_seed,
+                "result": result,
+                "body": body_preservation(canvas, result.image, result.labels, checked.category),
+                "detail": added_detail(canvas, result.image, checked.garment),
+            }
+            for index, (result, candidate_seed) in enumerate(zip(results, seeds))
+        ]
+        chosen = choose_candidate(candidates)
+        result = chosen["result"]
 
         save_image(result.image, args.out)
         save_image(canvas, str(Path(args.out).with_name("before_" + Path(args.out).name)))
 
-        print(f"inference: {result.seconds:.1f} s on {result.device} ({result.dtype})")
+        print(f"checked {len(candidates)} candidates")
+        for candidate in candidates:
+            print(
+                f"  #{candidate['index']} seed {candidate['seed']}: "
+                f"body {candidate['body']['score']}, "
+                f"added detail {candidate['detail']['score']} "
+                f"({'FLAGGED' if candidate['detail']['flagged'] else 'clean'}), "
+                f"{candidate['result'].seconds:.1f} s"
+            )
+        if all(candidate["detail"]["flagged"] for candidate in candidates):
+            print("every candidate added something; returning the least-bad one")
+
+        print(f"picked #{chosen['index']}")
+        print(f"body preservation: {chosen['body']['score']}/100 ({chosen['body']['verdict']})")
+        print(json.dumps(chosen["body"]["regions"], indent=2))
+        print(f"added detail: {chosen['detail']['score']}/100 ({'flagged' if chosen['detail']['flagged'] else 'clean'})")
         if result.vram_peak_mb:
             print(f"peak VRAM: {result.vram_peak_mb:.0f} MB")
-        print(f"body preservation: {score['score']}/100 ({score['verdict']})")
-        print(json.dumps(score["regions"], indent=2))
         print(f"wrote {args.out} and before_{Path(args.out).name}")
         return 0
 
