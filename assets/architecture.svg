@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 420" width="1240" height="420" role="img" aria-label="Request flow">
+  <rect width="1240" height="420" fill="#FFFFFF"/>
+  <rect x="30" y="150" width="190" height="120" rx="14" fill="#FFFFFF" stroke="#D6DAE0" stroke-width="2"/>
+  <text x="125.0" y="184" text-anchor="middle" fill="#16181D" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="21" font-weight="600">Browser</text>
+  <text x="125.0" y="212" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">drop two photos</text>
+  <text x="125.0" y="234" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">before / after slider</text>
+
+  <line x1="222" y1="210.0" x2="256" y2="210.0" stroke="#9AA1AC" stroke-width="2"/>
+  <path d="M254 204.0 L268 210.0 L254 216.0 Z" fill="#9AA1AC"/>
+
+  <rect x="270" y="150" width="190" height="120" rx="14" fill="#FFFFFF" stroke="#D6DAE0" stroke-width="2"/>
+  <text x="365.0" y="184" text-anchor="middle" fill="#16181D" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="21" font-weight="600">FastAPI</text>
+  <text x="365.0" y="212" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">POST /tryon</text>
+  <text x="365.0" y="234" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">one GPU, queued</text>
+
+  <line x1="462" y1="210.0" x2="496" y2="210.0" stroke="#9AA1AC" stroke-width="2"/>
+  <path d="M494 204.0 L508 210.0 L494 216.0 Z" fill="#9AA1AC"/>
+
+  <rect x="510" y="150" width="210" height="120" rx="14" fill="#FFFFFF" stroke="#D6DAE0" stroke-width="2"/>
+  <text x="615.0" y="184" text-anchor="middle" fill="#16181D" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="21" font-weight="600">Input gates</text>
+  <text x="615.0" y="212" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">person detected</text>
+  <text x="615.0" y="234" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">content safe</text>
+  <text x="615.0" y="256" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">CPU, before the model</text>
+
+  <line x1="722" y1="210.0" x2="756" y2="210.0" stroke="#9AA1AC" stroke-width="2"/>
+  <path d="M754 204.0 L768 210.0 L754 216.0 Z" fill="#9AA1AC"/>
+
+  <rect x="770" y="150" width="220" height="120" rx="14" fill="#F7F4FF" stroke="#6A2BE3" stroke-width="2"/>
+  <text x="880.0" y="184" text-anchor="middle" fill="#2A1160" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="21" font-weight="600">FASHN VTON v1.5</text>
+  <text x="880.0" y="212" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">3 candidates</text>
+  <text x="880.0" y="234" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">576x864, bf16, local GPU</text>
+
+  <line x1="992" y1="210.0" x2="1026" y2="210.0" stroke="#9AA1AC" stroke-width="2"/>
+  <path d="M1024 204.0 L1038 210.0 L1024 216.0 Z" fill="#9AA1AC"/>
+
+  <rect x="1040" y="150" width="170" height="120" rx="14" fill="#FFFFFF" stroke="#D6DAE0" stroke-width="2"/>
+  <text x="1125.0" y="184" text-anchor="middle" fill="#16181D" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="21" font-weight="600">Scoring</text>
+  <text x="1125.0" y="212" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">body preserved</text>
+  <text x="1125.0" y="234" text-anchor="middle" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">nothing added</text>
+
+  <text x="30" y="70" fill="#16181D" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="24" font-weight="600">How a request moves</text>
+  <text x="30" y="100" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="17">A refused photo stops at the gates and never reaches the model. A rejected candidate never becomes the answer.</text>
+  <text x="30" y="330" fill="#6B7280" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="17">The model and the gates run on your machine. Nothing is uploaded anywhere, and no image is written to disk.</text>
+</svg>
