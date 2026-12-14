@@ -202,3 +202,48 @@ def test_when_every_candidate_adds_something_it_says_so(settings):
     body = response.json()
     assert body["all_candidates_flagged"] is True
     assert body["chosen"] in (0, 1, 2)
+
+
+# --- the shared secret ------------------------------------------------------
+
+def test_no_token_means_no_friction(settings):
+    client = _client_with_engine(settings, anomaly_seeds=())
+    assert post_tryon(client).status_code == 200
+
+
+def test_a_required_token_is_enforced(settings):
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from tryon.service import create_app
+
+    guarded = replace(settings, api_token="s3cret")
+    client = TestClient(create_app(settings=guarded, engine=StubEngine(), gates=make_gates()))
+
+    refused = post_tryon(client)
+    assert refused.status_code == 401
+    assert refused.json()["error"]["code"] == "unauthorized"
+    assert "X-API-Token" in refused.json()["error"]["hint"]
+
+    files = {
+        "person": ("p.png", image_bytes(), "image/png"),
+        "garment": ("g.png", image_bytes(size=(300, 400), color=(9, 9, 9)), "image/png"),
+    }
+    allowed = client.post("/tryon", files=files, data={"category": "tops"}, headers={"X-API-Token": "s3cret"})
+    assert allowed.status_code == 200
+
+
+def test_health_reports_whether_a_token_is_required(settings):
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from tryon.service import create_app
+
+    open_client = TestClient(create_app(settings=settings, engine=StubEngine(), gates=make_gates()))
+    assert open_client.get("/health").json()["auth"]["token_required"] is False
+
+    guarded = replace(settings, api_token="s3cret")
+    closed = TestClient(create_app(settings=guarded, engine=StubEngine(), gates=make_gates()))
+    assert closed.get("/health").json()["auth"]["token_required"] is True
