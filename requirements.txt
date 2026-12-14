@@ -1,0 +1,9 @@
+# Runtime dependencies, as floors rather than tested pins.
+#
+# Pillow is what src/tryon/image_utils.py uses. torch is imported by
+# src/tryon/inference.py, which stops before it runs a model, so this file
+# makes the environment match what the code imports and nothing more.
+# torchvision and numpy are not imported by the current code; they belong to
+# the IDM-VTON step that is not connected yet.
+Pillow>=10
+torch>=2.0

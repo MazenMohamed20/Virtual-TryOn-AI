@@ -38,7 +38,7 @@ It prints `FOUND`, `MISSING` or `INCOMPLETE?` per file, then a count, and says i
 ## Run it
 
 ```bash
-pip install torch torchvision pillow numpy
+pip install -r requirements.txt
 python src/tryon/checkpoint_check.py
 python test_image_utils.py
 python src/tryon/inference.py --person data/human/person.webp --garment data/garments/shirt.jpg
@@ -60,5 +60,6 @@ The first two run on CPU. `inference.py` stops on a machine without CUDA, by des
 
 - No try-on result. The model pipeline is not connected and no output image is produced.
 - `external/IDM-VTON` is not in the repo. The official IDM-VTON code and the checkpoints have to be fetched separately.
-- No `requirements.txt` and no pinned versions.
-- `__pycache__` directories with `.pyc` files are committed.
+- `requirements.txt` lists floors, not tested pins: Pillow and torch, the two packages the code imports. torchvision and numpy are not imported anywhere yet; they belong to the IDM-VTON step that is not connected.
+- `__pycache__` directories with `.pyc` files are committed. A `.gitignore` now covers them, so new ones are not added, but the committed copies are still in the repository.
+
