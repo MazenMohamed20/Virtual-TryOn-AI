@@ -183,6 +183,84 @@ Configuration is environment variables, all optional:
 | `TRYON_NSFW_REJECT_AT` | `0.60` | content-check rejection threshold |
 | `TRYON_MAX_QUEUE_WAIT_S` | `120` | how long a second request waits for the GPU |
 | `TRYON_CANDIDATES` | `3` | candidates generated per request; the winner is picked by code |
+| `TRYON_API_TOKEN` | unset | when set, `POST /tryon` requires it in the `X-API-Token` header |
+
+## Running it for a team
+
+Three things, in the order you need them: put it on the network, put a lock on
+it, and get it off your desk later if you want.
+
+### On your local network
+
+```powershell
+python app.py --host 0.0.0.0 --port 8000
+```
+
+`0.0.0.0` means "listen on every interface", it is not an address anyone types.
+Teammates open `http://<your-lan-ip>:8000`. To find that IP on Windows:
+
+```powershell
+ipconfig
+```
+
+and read the **IPv4 Address** of the adapter that is actually connected
+(something like `192.168.1.23`). Windows will pop a firewall prompt the first
+time the app listens; allow it on **Private networks** only. If the prompt was
+dismissed by accident, the rule can be added later with
+`New-NetFirewallRule -DisplayName "Virtual Try-On" -Direction Inbound -LocalPort 8000 -Protocol TCP -Action Allow`.
+
+On macOS or Linux the same flag works; `ipconfig getifaddr en0` or `hostname -I`
+gives the address.
+
+The GPU is still the limit: the service runs one try-on at a time and queues
+the rest, so a team of five does not crash it, it just waits.
+
+### A shared secret
+
+Set a token before anyone else can reach the port:
+
+```powershell
+$env:TRYON_API_TOKEN = "some long random string"
+python app.py --host 0.0.0.0
+```
+
+Now `POST /tryon` needs the token in an `X-API-Token` header, and answers 401
+without it:
+
+```bash
+curl -s -X POST http://192.168.1.23:8000/tryon \
+  -H "X-API-Token: some long random string" \
+  -F person=@person.jpg -F garment=@shirt.jpg \
+  | jq -r '.image' | base64 -d > result.png
+```
+
+The page has a token field next to the button, remembers it in the browser, and
+sends the same header. `/health` and `/` stay open on purpose: you need the page
+to load before you can type a token, and `/health` only reports the device and
+the limits. Leave `TRYON_API_TOKEN` unset and nothing changes, which is what you
+want on your own machine.
+
+### In a container
+
+For a GPU host that is not your desk. The `Dockerfile` is on CUDA 12.6 with the
+matching torch wheels, and the weights are a mounted volume rather than baked
+into the image:
+
+```bash
+docker build -t virtual-tryon .
+docker run --gpus all -p 8000:8000 \
+  -v "${PWD}/weights:/app/weights" \
+  -e TRYON_API_TOKEN="some long random string" \
+  virtual-tryon
+```
+
+The host needs the NVIDIA driver and `nvidia-container-toolkit` for `--gpus all`
+to work; without them the container starts and the try-on falls back to the CPU,
+which is unusably slow but not a crash. The gate models and the human parser
+download into the container's Hugging Face cache on first request, so mount
+`/root/.cache/huggingface` as well if you want them to survive a rebuild. The
+image itself has not been built in this repository, so treat the Dockerfile as
+reviewed but unproven until the first `docker build` on your machine.
 
 ## API
 
