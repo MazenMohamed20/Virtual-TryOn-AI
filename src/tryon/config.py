@@ -56,6 +56,9 @@ class Settings:
     # pass, so time and VRAM stay flat as this grows, and the winner is chosen
     # by code, never by eye.
     candidates: int = field(default_factory=lambda: _int("TRYON_CANDIDATES", 3))
+    # Empty means no token: the service stays open, which is what you want on
+    # your own machine. Set it before anyone else can reach the port.
+    api_token: str = field(default_factory=lambda: _str("TRYON_API_TOKEN", ""))
     preload: bool = field(default_factory=lambda: os.environ.get("TRYON_PRELOAD", "") not in ("", "0", "false"))
 
     @property
