@@ -406,7 +406,52 @@ identical, garment-only and face-edited images, and the upload validation.
 
 ## Licences
 
-The try-on model is Apache-2.0. DWPose and YOLOX inside the pipeline are
-Apache-2.0. The NSFW classifier (Falconsai) is Apache-2.0, CLIP is MIT, and
-torchvision is BSD-3-Clause. The FASHN human parser is distributed under
-FASHN's own terms.
+Read this before you build anything commercial on it.
+
+**FASHN VTON v1.5** (code and weights): Apache-2.0. The `LICENSE` file in
+`fashn-AI/fashn-vton-1.5` is the full Apache-2.0 text, copyright FASHN AI, and
+the Hugging Face model card for the weights carries the same licence with no
+separate weights terms. GitHub's sidebar shows "Other" for that repository
+because its detector fails to match the file, not because the terms differ.
+
+Apache-2.0 means: commercial use is allowed, there is no fee and no copyleft on
+your own code, and you must keep the copyright and licence notices, ship a copy
+of the licence, and state what you changed. It also grants a patent licence and
+grants no trademark rights. There is no warranty.
+
+**The catch is one dependency, not the model.** `fashn_human_parser` is loaded
+by the pipeline at start-up and used on every request to build the
+clothing-agnostic image, so it cannot be skipped. Its own `LICENSE` says the
+underlying model is a fine-tuned SegFormer and inherits the **NVIDIA Source
+Code License for SegFormer**, whose section 3.3 reads: the work "only may be
+used or intended for use non-commercially", where "non-commercially" means
+"research or evaluation purposes only".
+
+So, plainly:
+
+* research, a portfolio, a personal app, an internal experiment: fine, use it
+  as it is, keep the notices;
+* a product you charge for, self-hosted on this stack: not permitted as it
+  stands, because of that parser.
+
+The two clean ways out, in order of effort:
+
+1. **Use FASHN's hosted API** instead of local weights. Their pricing page lists
+   a commercial use licence with API credits ($0.075 per credit, one credit per
+   image, $7.50 minimum). The service keeps the model behind one class in
+   `src/tryon/engine.py`, so an API backend is a contained change.
+2. **Replace the parser** with one whose licence allows commercial use, for
+   example `sayeed99/segformer_b3_clothes` (MIT), and remap its labels. Real
+   work, and quality is unproven: the try-on model was trained against the
+   FASHN parser's masks.
+
+Other models, for comparison, as checked on 14 December 2026: IDM-VTON's
+weights are CC BY-NC-SA 4.0, non-commercial. Leffa's own code and weights are
+MIT, but its demo builds masks with SCHP and DensePose and I did not establish
+those terms. CatVTON's repository has no licence file at all, which leaves it
+all rights reserved by default. None of them is a cleaner commercial choice
+than FASHN v1.5, and none of them matches it on body preservation.
+
+Everything else in this repo is MIT, as the root `LICENSE` says. The other
+third-party pieces: DWPose and YOLOX are Apache-2.0, the NSFW classifier
+(Falconsai) is Apache-2.0, CLIP is MIT, torchvision is BSD-3-Clause.
