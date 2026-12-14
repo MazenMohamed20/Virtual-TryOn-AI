@@ -34,6 +34,18 @@ class EngineResult:
 
 
 class TryOnEngine(Protocol):
+    def run_many(
+        self,
+        person: Image.Image,
+        garment: Image.Image,
+        *,
+        category: str,
+        garment_photo_type: str,
+        seeds: list[int],
+        num_timesteps: int = 30,
+        guidance_scale: float = 1.5,
+    ) -> list[EngineResult]: ...
+
     def run(
         self,
         person: Image.Image,
@@ -116,6 +128,37 @@ class FashnEngine:
 
     def warmup(self) -> None:
         self.load()
+
+    def run_many(
+        self,
+        person: Image.Image,
+        garment: Image.Image,
+        *,
+        category: str,
+        garment_photo_type: str,
+        seeds: list[int],
+        num_timesteps: int = 30,
+        guidance_scale: float = 1.5,
+    ) -> list[EngineResult]:
+        """One pass per seed, on the same loaded pipeline.
+
+        Sequential rather than batched on purpose: a batch of four at 576x864
+        with classifier-free guidance is what pushes a 12 GB card over the
+        edge, while one at a time stays flat.
+        """
+
+        return [
+            self.run(
+                person,
+                garment,
+                category=category,
+                garment_photo_type=garment_photo_type,
+                seed=seed,
+                num_timesteps=num_timesteps,
+                guidance_scale=guidance_scale,
+            )
+            for seed in seeds
+        ]
 
     def run(
         self,
