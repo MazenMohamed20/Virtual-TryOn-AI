@@ -16,9 +16,10 @@ result comes back with a measured body-preservation score.
 2. Two checks run before anything else: is there really a person in the photo,
    and is the content acceptable. A rejected photo never reaches the model.
 3. The person photo is fitted onto the model canvas without distortion.
-4. FASHN VTON v1.5 generates the try-on.
-5. The result is compared with the person photo outside the garment region and
-   comes back with a score out of 100.
+4. FASHN VTON v1.5 generates three candidates, each with its own seed.
+5. Every candidate is scored twice: how much of the person survived, and
+   whether anything appeared that was in neither photo. Code picks the winner,
+   never a person looking at thumbnails.
 
 ## Why this model
 
@@ -82,6 +83,44 @@ A refusal is a normal 422 with a reason you can act on:
 }
 ```
 
+## Best of three, chosen by code
+
+One pass of a diffusion model can invent a detail. A necklace that was not
+there, a strap, a logo the shirt does not have. Asking the model not to is not
+an option here: FASHN VTON v1.5 takes no text prompt at all, so there is no
+negative prompt to give it. Its own release notes say it "needs no prompts,
+just images", and the pipeline's call signature confirms it: person image,
+garment image, category, photo type, sample count, steps, guidance, seed,
+segmentation-free. No prompt anywhere.
+
+So the answer is selection instead of instruction. Each request generates
+`TRYON_CANDIDATES` candidates (3 by default), one seed each, and both checks
+run on every one:
+
+* body preservation, below;
+* **added detail**: inside the area the model rewrote, and away from the seams
+  where the garment meets skin or hair, it looks for pixels that stand out from
+  their own small neighbourhood. A thin bright structure on a smooth shirt is
+  exactly what that finds. The result is a ratio, an allowance raised by the
+  garment photo's own thin detail (so a print is not accused of inventing its
+  own print), and a 0-100 score.
+
+A candidate that added something is out. Among the clean ones the highest body
+score wins. If every candidate in the batch added something, the best of them
+comes back anyway with `all_candidates_flagged: true` and the full table, never
+silently.
+
+The threshold is tuned on real output, not guessed: on the same person and
+garment, the candidate with the invented necklace measures 0.0014 of the
+rewritten area, a clean FASHN candidate 0.00009, an IDM-VTON run 0.00002, and a
+synthetic thin line drawn across a shirt 0.0149. The threshold sits in the gap
+at 0.0005. That is one pair and one synthetic case, not a validation set, so
+treat the number as a starting point you can move with `added_detail`'s
+arguments.
+
+Cost: three passes instead of one, so roughly three times the generation time
+per request. Memory is flat, because the candidates run one after another.
+
 ## The body-preservation score
 
 Asking a diffusion model not to change the body is not the same as proving it
@@ -143,6 +182,7 @@ Configuration is environment variables, all optional:
 | `TRYON_PERSON_MIN_HEIGHT_RATIO` | `0.25` | person must fill this share of the frame height |
 | `TRYON_NSFW_REJECT_AT` | `0.60` | content-check rejection threshold |
 | `TRYON_MAX_QUEUE_WAIT_S` | `120` | how long a second request waits for the GPU |
+| `TRYON_CANDIDATES` | `3` | candidates generated per request; the winner is picked by code |
 
 ## API
 
@@ -187,6 +227,23 @@ curl -s -X POST http://127.0.0.1:8000/tryon \
   "category_confidence": 0.93,
   "category_scores": { "tops": 0.93, "bottoms": 0.05, "one-pieces": 0.02 },
   "garment_photo_type": "flat-lay",
+  "added_detail": {
+    "score": 100.0,
+    "flagged": false,
+    "anomaly_ratio": 0.00009,
+    "allowance": 0.0005,
+    "region_coverage": 0.24,
+    "scored": true,
+    "method": "share of the rewritten area whose pixels stand out from their own 7x7 neighbourhood..."
+  },
+  "candidates": [
+    { "index": 0, "seed": 42, "body_score": 97.4, "added_detail_score": 12.0, "added_detail_flagged": true, "anomaly_ratio": 0.0014, "seconds": 6.1 },
+    { "index": 1, "seed": 43, "body_score": 96.8, "added_detail_score": 100.0, "added_detail_flagged": false, "anomaly_ratio": 0.00009, "seconds": 6.0 },
+    { "index": 2, "seed": 44, "body_score": 97.1, "added_detail_score": 100.0, "added_detail_flagged": false, "anomaly_ratio": 0.00004, "seconds": 6.2 }
+  ],
+  "chosen": 1,
+  "checked_candidates": 3,
+  "all_candidates_flagged": false,
   "body_preservation": {
     "score": 97.4,
     "verdict": "preserved",
