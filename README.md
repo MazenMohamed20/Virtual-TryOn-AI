@@ -161,7 +161,7 @@ Two ways out, in order of effort:
 
 Other models, checked 14 December 2026: IDM-VTON's weights are CC BY-NC-SA 4.0, non-commercial. Leffa's own code and weights are MIT, but its demo builds masks with SCHP and DensePose and those terms were not established. CatVTON has no licence file at all, which leaves it all rights reserved by default.
 
-Everything in this repository is MIT, as the root `LICENSE` says. Third-party pieces: DWPose and YOLOX are Apache-2.0, the NSFW classifier is Apache-2.0, CLIP is MIT, torchvision is BSD-3-Clause.
+**MIT covers this project's own code only**, as the root `LICENSE` says: the service, the page, the tests and the scripts that live in this repository. The runtime stack it calls keeps its own licences, and none of them is the MIT file at the root: FASHN VTON v1.5 and its weights are Apache-2.0, the FASHN human parser is under the NVIDIA SegFormer licence described above and is research or evaluation only, DWPose and YOLOX are Apache-2.0, the NSFW classifier is Apache-2.0, CLIP is MIT and torchvision is BSD-3-Clause. Shipping this as a product means satisfying every one of those, not only the MIT licence at the root.
 
 ## Repository
 
