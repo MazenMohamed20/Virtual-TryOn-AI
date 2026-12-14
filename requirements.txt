@@ -1,9 +1,27 @@
 # Runtime dependencies, as floors rather than tested pins.
 #
-# Pillow is what src/tryon/image_utils.py uses. torch is imported by
-# src/tryon/inference.py, which stops before it runs a model, so this file
-# makes the environment match what the code imports and nothing more.
-# torchvision and numpy are not imported by the current code; they belong to
-# the IDM-VTON step that is not connected yet.
+# The service (src/tryon/service.py, gates.py, scoring.py) needs the first
+# group. The model needs the second: FASHN VTON v1.5, its human parser, and
+# onnxruntime-gpu for DWPose inside the pipeline.
+#
+# Install the model from source the first time, because it is not on PyPI:
+#   pip install -r requirements.txt
+#   python scripts/download_weights.py --weights-dir ./weights
+
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.9
 Pillow>=10
+numpy>=1.24
+
+# --- the try-on model ---
 torch>=2.0
+torchvision>=0.15
+onnxruntime-gpu>=1.17
+transformers>=4.40
+fashn-human-parser>=1.0
+fashn-vton @ git+https://github.com/fashn-AI/fashn-vton-1.5.git
+
+# --- tests ---
+pytest>=8
+httpx>=0.27
