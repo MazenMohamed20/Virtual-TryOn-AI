@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual Try-On</title>
+<style>
+  :root {
+    --ink: #16181d;
+    --muted: #6b7280;
+    --line: #e3e6ea;
+    --bg: #fafbfc;
+    --accent: #1f6feb;
+    --bad: #b42318;
+    --good: #067647;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 24px; color: var(--muted); }
+  .drops { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .drop {
+    border: 1.5px dashed var(--line);
+    border-radius: 10px;
+    background: #fff;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .12s, background .12s;
+  }
+  .drop.hot { border-color: var(--accent); background: #f3f7ff; }
+  .drop strong { font-weight: 600; }
+  .drop small { color: var(--muted); }
+  .drop img { max-width: 100%; max-height: 260px; border-radius: 6px; display: none; }
+  .drop.filled { border-style: solid; }
+  .drop.filled img { display: block; }
+  .drop.filled .placeholder { display: none; }
+  .actions { display: flex; align-items: center; gap: 14px; margin: 18px 0 0; }
+  button {
+    font: inherit; font-weight: 600; color: #fff; background: var(--accent);
+    border: 0; border-radius: 8px; padding: 10px 20px; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  .status { color: var(--muted); }
+  .error {
+    display: none; margin-top: 18px; padding: 12px 14px; border-radius: 8px;
+    background: #fff1f0; border: 1px solid #ffd0cc; color: var(--bad);
+  }
+  .error strong { display: block; margin-bottom: 2px; }
+  .error span { color: #7a271a; }
+  .result { display: none; margin-top: 26px; }
+  .compare {
+    position: relative; width: 100%; max-width: 432px; margin: 0 auto;
+    border-radius: 10px; overflow: hidden; background: #fff; border: 1px solid var(--line);
+    touch-action: none; user-select: none;
+  }
+  .compare img { display: block; width: 100%; height: auto; }
+  .compare .after { position: relative; }
+  .compare .before { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .compare .handle {
+    position: absolute; top: 0; bottom: 0; width: 2px; background: #fff;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.25); pointer-events: none;
+  }
+  .compare .handle::after {
+    content: ""; position: absolute; top: 50%; left: 50%; width: 26px; height: 26px;
+    margin: -13px 0 0 -13px; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.3);
+  }
+  .compare input[type=range] {
+    position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+    opacity: 0; cursor: ew-resize;
+  }
+  .labels { display: flex; justify-content: space-between; max-width: 432px; margin: 6px auto 0; color: var(--muted); font-size: 13px; }
+  .score {
+    max-width: 432px; margin: 20px auto 0; background: #fff; border: 1px solid var(--line);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .score-head { display: flex; align-items: baseline; gap: 10px; }
+  .score-head .value { font-size: 30px; font-weight: 700; line-height: 1; }
+  .score-head .verdict { font-size: 13px; padding: 3px 8px; border-radius: 999px; background: #eef2f6; color: #344054; }
+  .score-head .verdict.preserved { background: #e7f6ec; color: var(--good); }
+  .score-head .verdict.changed { background: #fff1f0; color: var(--bad); }
+  .score p { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 0; border-top: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .meta { max-width: 432px; margin: 14px auto 0; color: var(--muted); font-size: 12.5px; }
+  @media (max-width: 720px) { .drops { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Virtual Try-On</h1>
+  <p class="lead">Drop a photo of the person and a photo of the garment. Only the garment changes; the score below measures how much of the person stayed identical.</p>
+
+  <div class="drops">
+    <div class="drop" id="drop-person" role="button" tabindex="0">
+      <div class="placeholder">
+        <strong>Person photo</strong>
+        <small>Full or half body, facing the camera</small>
+      </div>
+      <img alt="person preview">
+      <input type="file" accept="image/*" hidden>
+    </div>
+    <div class="drop" id="drop-garment" role="button" tabindex="0">
+      <div class="placeholder">
+        <strong>Garment photo</strong>
+        <small>Product shot or worn photo</small>
+      </div>
+      <img alt="garment preview">
+      <input type="file" accept="image/*" hidden>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="run" disabled>Try on</button>
+    <span class="status" id="status"></span>
+  </div>
+
+  <div class="error" id="error"><strong></strong><span></span></div>
+
+  <section class="result" id="result">
+    <div class="compare" id="compare">
+      <img class="after" id="after" alt="result">
+      <img class="before" id="before" alt="original">
+      <div class="handle" id="handle" style="left:50%"></div>
+      <input type="range" id="slider" min="0" max="100" value="50" aria-label="Before and after">
+    </div>
+    <div class="labels"><span>Before</span><span>After</span></div>
+
+    <div class="score">
+      <div class="score-head">
+        <span class="value" id="score-value">–</span>
+        <span class="verdict" id="score-verdict"></span>
+        <span style="margin-left:auto;color:var(--muted);font-size:13px">body preservation</span>
+      </div>
+      <table id="regions"></table>
+      <p id="score-method"></p>
+    </div>
+    <div class="meta" id="meta"></div>
+  </section>
+</main>
+
+<script>
+const state = { person: null, garment: null };
+
+function setupDrop(id, key) {
+  const zone = document.getElementById(id);
+  const input = zone.querySelector('input[type=file]');
+  const img = zone.querySelector('img');
+
+  function accept(file) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showError('not_an_image', 'That file is not an image.', 'Use a JPEG, PNG or WebP photo.');
+      return;
+    }
+    state[key] = file;
+    img.src = URL.createObjectURL(file);
+    zone.classList.add('filled');
+    document.getElementById('run').disabled = !(state.person && state.garment);
+  }
+
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') input.click(); });
+  input.addEventListener('change', () => accept(input.files[0]));
+  ['dragenter', 'dragover'].forEach(ev => zone.addEventListener(ev, (e) => {
+    e.preventDefault(); zone.classList.add('hot');
+  }));
+  ['dragleave', 'drop'].forEach(ev => zone.addEventListener(ev, (e) => {
+    e.preventDefault(); zone.classList.remove('hot');
+  }));
+  zone.addEventListener('drop', (e) => {
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    accept(file);
+  });
+}
+
+function showError(code, message, hint) {
+  const box = document.getElementById('error');
+  box.querySelector('strong').textContent = message || 'Something went wrong.';
+  box.querySelector('span').textContent = hint ? hint : '';
+  box.style.display = 'block';
+}
+
+function clearError() { document.getElementById('error').style.display = 'none'; }
+
+function renderResult(data) {
+  document.getElementById('after').src = 'data:image/png;base64,' + data.image;
+  document.getElementById('before').src = 'data:image/png;base64,' + data.person;
+
+  const score = data.body_preservation || {};
+  document.getElementById('score-value').textContent =
+    typeof score.score === 'number' ? score.score.toFixed(1) : '–';
+  const verdict = document.getElementById('score-verdict');
+  verdict.textContent = score.verdict || '';
+  verdict.className = 'verdict ' + (score.verdict || '').replace(' ', '-');
+  document.getElementById('score-method').textContent = score.method || '';
+
+  const rows = [['Region', 'Score']];
+  for (const [name, info] of Object.entries(score.regions || {})) {
+    rows.push([name.replace(/_/g, ' '), info.scored ? info.score.toFixed(1) : 'not visible']);
+  }
+  document.getElementById('regions').innerHTML = rows.map((row, i) =>
+    i === 0
+      ? `<tr><th>${row[0]}</th><th style="text-align:right">${row[1]}</th></tr>`
+      : `<tr><td>${row[0]}</td><td class="num">${row[1]}</td></tr>`
+  ).join('');
+
+  const t = data.timings_ms || {};
+  document.getElementById('meta').textContent = [
+    `category: ${data.category} (${Math.round((data.category_confidence || 0) * 100)}% confident)`,
+    `garment photo: ${data.garment_photo_type}`,
+    `inference: ${t.inference ? (t.inference / 1000).toFixed(1) + ' s' : 'n/a'}`,
+    data.vram_peak_mb ? `peak VRAM: ${Math.round(data.vram_peak_mb)} MB` : null,
+    data.device ? `device: ${data.device}` : null
+  ].filter(Boolean).join(' · ');
+
+  document.getElementById('result').style.display = 'block';
+  setSplit(50);
+}
+
+function setSplit(percent) {
+  const before = document.getElementById('before');
+  const handle = document.getElementById('handle');
+  before.style.clipPath = `inset(0 ${100 - percent}% 0 0)`;
+  handle.style.left = percent + '%';
+}
+
+async function run() {
+  clearError();
+  const button = document.getElementById('run');
+  const status = document.getElementById('status');
+  button.disabled = true;
+  status.textContent = 'Running the checks, then the model…';
+
+  const form = new FormData();
+  form.append('person', state.person);
+  form.append('garment', state.garment);
+  form.append('category', 'auto');
+
+  try {
+    const response = await fetch('/tryon', { method: 'POST', body: form });
+    const data = await response.json();
+    if (!response.ok) {
+      const error = data.error || {};
+      showError(error.code, error.message, error.hint);
+      status.textContent = '';
+      return;
+    }
+    renderResult(data);
+    status.textContent = '';
+  } catch (err) {
+    showError('network', 'Could not reach the service.', String(err));
+    status.textContent = '';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+setupDrop('drop-person', 'person');
+setupDrop('drop-garment', 'garment');
+document.getElementById('run').addEventListener('click', run);
+document.getElementById('slider').addEventListener('input', (e) => setSplit(Number(e.target.value)));
+</script>
+</body>
+</html>
