@@ -1,16 +1,20 @@
-# Virtual Try-On
+![VELQORA Virtual Try-On](assets/hero.svg)
 
-Put a garment on a person, and leave the person alone. Upload a photo of a person and a photo of a garment; get the same person wearing it, with the body measured against the original so you can see it was not touched. Runs locally on one consumer GPU, behind a FastAPI service with a small web page.
+A virtual try-on that leaves the person alone. Give it a photo of a person and a photo of a garment, and it returns the same person wearing that garment, with a number that measures how much of the person it left untouched. Runs on one consumer GPU, behind a FastAPI service with a page anyone can use.
 
-![The page: drop two photos, slide between before and after](docs/ui.png)
+## The visual proof
 
-![The same person photo and the same garment photo, before and after](docs/before-after.png)
+![The page doing one try-on](assets/demo.gif)
 
-Same person, same photo, same pose. Only the garment changed.
+Drop both photos, press Try on, slide between before and after. That is the whole interface.
+
+![The same person photo and the same garment photo, before and after](assets/before-after.png)
+
+Left: the person photo, unchanged. Right: what the model returned for the same photo and the same black tee. Face, hair, hands, jeans, background and pose are the same; the garment is the only thing that changed. That result is a real run of the model, not a mockup.
 
 ## Quickstart on Windows
 
-Three steps, PowerShell. Python 3.11 or 3.12, 64-bit, and about 6 GB of disk.
+Three steps, PowerShell. Python 3.11 or 3.12, 64-bit, about 6 GB of disk.
 
 ```powershell
 git clone https://github.com/MazenMohamed20/Virtual-TryOn-AI.git
@@ -40,13 +44,15 @@ python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_
 
 That must print `True NVIDIA GeForce RTX 3060`. If it prints `False`, the CPU build landed and the torch line needs running again.
 
-The weights download is about 2.3 GB. On first use the service also pulls its three small input-check models and the human parser, roughly another 1 GB. A try-on then takes roughly 40 to 90 seconds per image on a 12 GB 3060; that is an estimate, and every response reports the real inference time and peak VRAM.
+The weights are about 2.3 GB. On first use the service also pulls its three small input-check models and the human parser, roughly another 1 GB. A try-on then takes roughly 40 to 90 seconds per image on a 12 GB 3060; that is an estimate, and every response reports the real inference time and peak VRAM.
 
 ## How it works
 
+![How a request moves: browser, FastAPI, the two gates, the model, the scoring](assets/architecture.svg)
+
 **The model is FASHN VTON v1.5**, released January 2026 under Apache-2.0. Two things about it matter here.
 
-It generates in **pixel space** rather than latent space, so garment texture, prints and logos survive without a round trip through a compressor. And it is **maskless by default**: nothing tells it where the shirt may appear. A mask is the usual way to keep a try-on tidy, and it is also why bodies get damaged, because the model has to repaint a fixed region and loses the body detail inside it. Without a mask the model has to learn what a person is.
+It generates in **pixel space** rather than latent space, so garment texture, prints and logos survive without a round trip through a compressor. And it is **maskless by default**: nothing tells it where the shirt may appear. A mask is the usual way to keep a try-on tidy, and it is also why bodies get damaged, because the model has to repaint a fixed region and loses body detail inside it. Without a mask the model has to learn what a person is.
 
 **Every request makes three candidates**, each with its own seed, and picks one by code rather than by eye. Each candidate is scored twice:
 
@@ -157,7 +163,7 @@ Other models, checked 14 December 2026: IDM-VTON's weights are CC BY-NC-SA 4.0, 
 
 Everything in this repository is MIT, as the root `LICENSE` says. Third-party pieces: DWPose and YOLOX are Apache-2.0, the NSFW classifier is Apache-2.0, CLIP is MIT, torchvision is BSD-3-Clause.
 
-## Layout
+## Repository
 
 | Path | What is in it |
 | --- | --- |
@@ -169,7 +175,7 @@ Everything in this repository is MIT, as the root `LICENSE` says. Third-party pi
 | `src/tryon/static/index.html` | the page |
 | `src/tryon/inference.py` | command-line try-on |
 | `tests/` | 47 tests, no GPU needed |
-| `docs/` | the two images above |
+| `assets/` | the banner, the diagram, the screenshots, the recording |
 
 ```bash
 python -m pytest tests -q
