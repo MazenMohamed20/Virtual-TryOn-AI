@@ -82,13 +82,32 @@ class StubEngine:
     canvas, so the score compares like for like.
     """
 
-    def __init__(self, output_size: tuple[int, int] = (576, 864)) -> None:
+    def __init__(self, output_size: tuple[int, int] = (576, 864), anomaly_seeds: tuple[int, ...] = ()) -> None:
         self.calls = 0
         self.last_kwargs: dict = {}
         self.output_size = output_size
+        # seeds whose candidate gets a thin bright line drawn across the shirt,
+        # which is what the added-detail check exists to catch
+        self.anomaly_seeds = anomaly_seeds
+        self.seeds_seen: list[int] = []
+
+    def run_many(self, person, garment, *, category, garment_photo_type, seeds, num_timesteps=30, guidance_scale=1.5):
+        return [
+            self.run(
+                person,
+                garment,
+                category=category,
+                garment_photo_type=garment_photo_type,
+                seed=seed,
+                num_timesteps=num_timesteps,
+                guidance_scale=guidance_scale,
+            )
+            for seed in seeds
+        ]
 
     def run(self, person, garment, *, category, garment_photo_type, seed, num_timesteps, guidance_scale):
         self.calls += 1
+        self.seeds_seen.append(seed)
         self.last_kwargs = {
             "category": category,
             "garment_photo_type": garment_photo_type,
@@ -103,6 +122,15 @@ class StubEngine:
         torso = labels == 16
         array = np.array(output)
         array[torso] = (17, 17, 17)
+        if seed in self.anomaly_seeds:
+            rows = np.where(torso.any(axis=1))[0]
+            cols = np.where(torso.any(axis=0))[0]
+            top, bottom = rows[0], rows[-1]
+            left, right = cols[0], cols[-1]
+            for step in range(0, min(bottom - top, right - left) - 40):
+                y = top + 20 + step
+                x = left + 30 + step
+                array[y : y + 2, x : x + 2] = (235, 235, 235)
         output = Image.fromarray(array)
         return EngineResult(
             image=output,
