@@ -23,7 +23,7 @@ from .engine import FashnEngine, TryOnEngine
 from .errors import TryOnError
 from .gates import CATEGORIES, Gates, build_gates, validate_request
 from .image_utils import decode_upload, encode_png_base64, letterbox
-from .scoring import body_preservation
+from .scoring import added_detail, body_preservation, choose_candidate
 
 logger = logging.getLogger("tryon")
 
@@ -140,20 +140,43 @@ def create_app(
             settings=settings,
         )
 
-        result = engine.run(
+        canvas = letterbox(checked.person, settings.output_size)
+
+        # Best of N. Each candidate is its own pass with its own seed, and the
+        # winner is picked by code: the body must be intact, and nothing may
+        # appear that was in neither photo.
+        count = max(1, settings.candidates)
+        seeds = [seed + offset for offset in range(count)]
+
+        started = time.perf_counter()
+        results = engine.run_many(
             checked.person,
             checked.garment,
             category=checked.category,
             garment_photo_type=checked.garment_photo_type,
-            seed=seed,
+            seeds=seeds,
             num_timesteps=num_timesteps,
             guidance_scale=guidance_scale,
         )
+        timings["inference"] = round((time.perf_counter() - started) * 1000, 1)
 
         started = time.perf_counter()
-        canvas = letterbox(checked.person, settings.output_size)
-        score = body_preservation(canvas, result.image, result.labels, checked.category)
+        candidates = []
+        for index, (result, candidate_seed) in enumerate(zip(results, seeds)):
+            candidates.append(
+                {
+                    "index": index,
+                    "seed": candidate_seed,
+                    "result": result,
+                    "body": body_preservation(canvas, result.image, result.labels, checked.category),
+                    "detail": added_detail(canvas, result.image, checked.garment),
+                }
+            )
         timings["scoring"] = round((time.perf_counter() - started) * 1000, 1)
+
+        chosen = choose_candidate(candidates)
+        result = chosen["result"]
+        all_flagged = all(candidate["detail"]["flagged"] for candidate in candidates)
 
         return {
             "image": encode_png_base64(result.image),
@@ -165,7 +188,23 @@ def create_app(
             "category_scores": checked.category_scores,
             "garment_photo_type": checked.garment_photo_type,
             "garment_photo_type_source": checked.garment_photo_type_source,
-            "body_preservation": score,
+            "body_preservation": chosen["body"],
+            "added_detail": chosen["detail"],
+            "candidates": [
+                {
+                    "index": candidate["index"],
+                    "seed": candidate["seed"],
+                    "body_score": candidate["body"]["score"],
+                    "added_detail_score": candidate["detail"]["score"],
+                    "added_detail_flagged": candidate["detail"]["flagged"],
+                    "anomaly_ratio": candidate["detail"]["anomaly_ratio"],
+                    "seconds": candidate["result"].seconds,
+                }
+                for candidate in candidates
+            ],
+            "chosen": chosen["index"],
+            "checked_candidates": len(candidates),
+            "all_candidates_flagged": all_flagged,
             "model": MODEL_NAME,
             "device": result.device,
             "dtype": result.dtype,
@@ -173,7 +212,6 @@ def create_app(
             "timings_ms": {
                 **timings,
                 **checked.timings_ms,
-                "inference": round(result.seconds * 1000, 1),
             },
         }
 
