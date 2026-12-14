@@ -19,6 +19,7 @@ torch>=2.0
 torchvision>=0.15
 onnxruntime-gpu>=1.17
 transformers>=4.40
+huggingface_hub>=0.23
 fashn-human-parser>=1.0
 fashn-vton @ git+https://github.com/fashn-AI/fashn-vton-1.5.git
 
