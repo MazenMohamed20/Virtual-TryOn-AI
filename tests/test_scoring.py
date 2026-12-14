@@ -82,3 +82,50 @@ def pytest_approx(value, abs=1e-6):
     import pytest
 
     return pytest.approx(value, abs=abs)
+
+
+# --- added detail -----------------------------------------------------------
+
+from tryon.scoring import added_detail  # noqa: E402
+
+
+def plain_shirt_result(anomaly: bool):
+    """A person and a result that differ only over a flat dark shirt."""
+
+    person = Image.new("RGB", (240, 360), (250, 250, 250))
+    result = person.copy()
+    shirt = (slice(90, 260), slice(60, 180))
+    result.paste((20, 20, 20), (shirt[1].start, shirt[0].start, shirt[1].stop, shirt[0].stop))
+
+    if anomaly:
+        array = np.array(result)
+        for step in range(0, 60):
+            y = 110 + step
+            x = 80 + step
+            array[y : y + 2, x : x + 2] = (230, 230, 230)
+        result = Image.fromarray(array)
+
+    return person, result
+
+
+def test_a_clean_result_adds_nothing():
+    person, result = plain_shirt_result(anomaly=False)
+    detail = added_detail(person, result)
+    assert detail["flagged"] is False
+    assert detail["score"] == pytest_approx(100.0)
+    assert detail["anomaly_ratio"] == 0
+
+
+def test_a_thin_bright_structure_is_flagged():
+    person, result = plain_shirt_result(anomaly=True)
+    detail = added_detail(person, result)
+    assert detail["flagged"] is True
+    assert detail["anomaly_ratio"] > 0
+    assert detail["score"] < 50
+
+
+def test_an_unchanged_image_has_nothing_to_judge():
+    person, _ = plain_shirt_result(anomaly=False)
+    detail = added_detail(person, person.copy())
+    assert detail["scored"] is False
+    assert detail["flagged"] is False
