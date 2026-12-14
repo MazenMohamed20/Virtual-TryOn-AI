@@ -54,6 +54,10 @@
   }
   button:disabled { opacity: .5; cursor: default; }
   .status { color: var(--muted); }
+  .token {
+    font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+    width: 260px; background: #fff; color: var(--ink);
+  }
   .error {
     display: none; margin-top: 18px; padding: 12px 14px; border-radius: 8px;
     background: #fff1f0; border: 1px solid #ffd0cc; color: var(--bad);
@@ -127,6 +131,8 @@
 
   <div class="actions">
     <button id="run" disabled>Try on</button>
+    <input class="token" id="token" type="password" autocomplete="off"
+           placeholder="API token, only if the server asks">
     <span class="status" id="status"></span>
   </div>
 
@@ -269,8 +275,12 @@ async function run() {
   form.append('garment', state.garment);
   form.append('category', 'auto');
 
+  const token = document.getElementById('token').value.trim();
+  const options = { method: 'POST', body: form };
+  if (token) options.headers = { 'X-API-Token': token };
+
   try {
-    const response = await fetch('/tryon', { method: 'POST', body: form });
+    const response = await fetch('/tryon', options);
     const data = await response.json();
     if (!response.ok) {
       const error = data.error || {};
@@ -287,6 +297,12 @@ async function run() {
     button.disabled = false;
   }
 }
+
+const tokenField = document.getElementById('token');
+tokenField.value = localStorage.getItem('tryon_token') || '';
+tokenField.addEventListener('change', () => {
+  localStorage.setItem('tryon_token', tokenField.value.trim());
+});
 
 setupDrop('drop-person', 'person');
 setupDrop('drop-garment', 'garment');
