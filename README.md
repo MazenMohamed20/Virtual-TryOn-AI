@@ -132,7 +132,6 @@ The image has not been built in this repository, so treat the Dockerfile as revi
 - **The score is pixel similarity, not identity.** It catches the model editing the person; it does not prove the person is the same human.
 - **Output is 576x864**, the model's native canvas. Anything larger is upscaled after the fact.
 - **The licence blocks commercial self-hosting**, see below.
-- `mpips_smplify_public_v2/` and `src/tryon/checkpoint_check.py` are left from the abandoned IDM-VTON plan and are not used.
 
 ## Licences
 
