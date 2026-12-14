@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, Header, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -215,6 +215,17 @@ def create_app(
             },
         }
 
+    def _check_token(provided: str | None) -> None:
+        if not settings.api_token:
+            return
+        if provided != settings.api_token:
+            raise TryOnError(
+                "unauthorized",
+                "This service requires an API token.",
+                status_code=401,
+                hint="Send it in the X-API-Token header.",
+            )
+
     @app.get("/", include_in_schema=False)
     async def index():
         page = static_dir / "index.html"
@@ -230,6 +241,7 @@ def create_app(
             "weights_dir": str(settings.weights_dir),
             "output_size": list(settings.output_size),
             **_device_report(settings),
+            "auth": {"token_required": bool(settings.api_token)},
             "limits": {
                 "max_upload_mb": settings.max_upload_mb,
                 "min_side_px": settings.min_side_px,
@@ -256,7 +268,10 @@ def create_app(
         seed: int = Form(42),
         num_timesteps: int = Form(30, description="20 fast, 30 balanced, 50 quality"),
         guidance_scale: float = Form(1.5),
+        x_api_token: str | None = Header(default=None, alias="X-API-Token"),
     ):
+        _check_token(x_api_token)
+
         if not 0 <= seed < 2**31:
             raise TryOnError("invalid_parameter", "seed must be between 0 and 2147483647.")
         if not 1 <= num_timesteps <= 100:
