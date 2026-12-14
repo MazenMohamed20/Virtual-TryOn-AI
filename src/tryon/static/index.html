@@ -149,6 +149,7 @@
       </div>
       <table id="regions"></table>
       <p id="score-method"></p>
+      <p id="added-detail" style="margin:8px 0 0;font-size:13px"></p>
     </div>
     <div class="meta" id="meta"></div>
   </section>
@@ -220,8 +221,24 @@ function renderResult(data) {
       : `<tr><td>${row[0]}</td><td class="num">${row[1]}</td></tr>`
   ).join('');
 
+  const detail = data.added_detail || {};
+  const detailLine = document.getElementById('added-detail');
+  if (typeof detail.score === 'number') {
+    detailLine.textContent = detail.flagged
+      ? `added detail: ${detail.score} / 100 - something appeared that is in neither photo`
+      : `added detail: ${detail.score} / 100 - nothing added`;
+    detailLine.style.color = detail.flagged ? 'var(--bad)' : 'var(--good)';
+  } else {
+    detailLine.textContent = '';
+  }
+
   const t = data.timings_ms || {};
+  const checked = data.checked_candidates
+    ? `checked ${data.checked_candidates} candidates, picked #${data.chosen}${data.all_candidates_flagged ? ' (every candidate added something)' : ''}`
+    : null;
+
   document.getElementById('meta').textContent = [
+    checked,
     `category: ${data.category} (${Math.round((data.category_confidence || 0) * 100)}% confident)`,
     `garment photo: ${data.garment_photo_type}`,
     `inference: ${t.inference ? (t.inference / 1000).toFixed(1) + ' s' : 'n/a'}`,
