@@ -49,7 +49,7 @@ def test_tryon_returns_image_score_and_category(client):
     assert body["garment_photo_type"] in ("model", "flat-lay")
     assert 0 <= body["body_preservation"]["score"] <= 100
     assert body["body_preservation"]["method"]
-    assert client.engine.calls == 1
+    assert client.engine.calls == 3, "three candidates by default"
 
 
 def test_engine_receives_the_resolved_category_and_photo_type(client):
@@ -161,3 +161,44 @@ def test_category_detector_is_skipped_when_the_category_is_given(settings):
     client = TestClient(create_app(settings=settings, engine=StubEngine(), gates=make_gates(category=category)))
     post_tryon(client, category="one-pieces")
     assert category.calls == 0
+
+
+# --- best of N --------------------------------------------------------------
+
+
+def _client_with_engine(settings, anomaly_seeds):
+    from fastapi.testclient import TestClient
+
+    from tryon.service import create_app
+
+    engine = StubEngine(anomaly_seeds=anomaly_seeds)
+    client = TestClient(create_app(settings=settings, engine=engine, gates=make_gates()))
+    client.engine = engine
+    return client
+
+
+def test_three_candidates_are_generated_and_scored(settings):
+    client = _client_with_engine(settings, anomaly_seeds=())
+    body = post_tryon(client).json()
+    assert body["checked_candidates"] == 3
+    assert len(body["candidates"]) == 3
+    assert [c["seed"] for c in body["candidates"]] == [42, 43, 44]
+    assert body["all_candidates_flagged"] is False
+    assert "added_detail" in body
+
+
+def test_a_candidate_that_adds_something_is_not_chosen(settings):
+    client = _client_with_engine(settings, anomaly_seeds=(42,))
+    body = post_tryon(client).json()
+    assert body["candidates"][0]["added_detail_flagged"] is True
+    assert body["chosen"] != 0
+    assert body["all_candidates_flagged"] is False
+
+
+def test_when_every_candidate_adds_something_it_says_so(settings):
+    client = _client_with_engine(settings, anomaly_seeds=(42, 43, 44))
+    response = post_tryon(client)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["all_candidates_flagged"] is True
+    assert body["chosen"] in (0, 1, 2)
