@@ -50,6 +50,31 @@ CATEGORY_PROMPTS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _feature_tensor(output: Any) -> Any:
+    """The embedding out of a CLIP feature call, whichever transformers returns.
+
+    transformers 4.x hands back a plain tensor. transformers 5.x hands back the
+    text/vision model's output object, with the projected embedding already in
+    ``pooler_output``. The numbers are the same, so unwrap the object instead of
+    pinning a version.
+    """
+
+    if isinstance(output, (tuple, list)):
+        output = output[0]
+    pooled = getattr(output, "pooler_output", None)
+    if pooled is not None:
+        return pooled
+    if hasattr(output, "norm"):
+        return output
+    raise TryOnError(
+        "clip_features_unavailable",
+        "The category check could not read the garment categories out of CLIP.",
+        status_code=503,
+        hint="Check the installed transformers version: pip show transformers",
+        details={"returned": type(output).__name__},
+    )
+
+
 @dataclass
 class PersonFinding:
     found: bool
@@ -240,7 +265,7 @@ class CategoryGate(_LazyModel):
         with torch.inference_mode():
             for category, prompts in CATEGORY_PROMPTS.items():
                 inputs = self._processor(text=list(prompts), return_tensors="pt", padding=True).to(self.device_name)
-                text_features = self._model.get_text_features(**inputs)
+                text_features = _feature_tensor(self._model.get_text_features(**inputs))
                 text_features = text_features / text_features.norm(dim=-1, keepdim=True)
                 self._text_embeddings[category] = text_features.mean(dim=0)
 
@@ -248,7 +273,7 @@ class CategoryGate(_LazyModel):
         self.ensure()
         inputs = self._processor(images=garment, return_tensors="pt").to(self.device_name)
         with self._torch.inference_mode():
-            image_features = self._model.get_image_features(**inputs)
+            image_features = _feature_tensor(self._model.get_image_features(**inputs))
         image_features = image_features / image_features.norm(dim=-1, keepdim=True)
 
         logits: dict[str, float] = {}
