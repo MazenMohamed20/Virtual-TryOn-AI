@@ -7,7 +7,7 @@ from conftest import FakeCategoryGate, FakeNsfwGate, FakePersonGate, make_gates
 from PIL import Image
 
 from tryon.errors import TryOnError
-from tryon.gates import PersonFinding, validate_request
+from tryon.gates import PersonFinding, _feature_tensor, validate_request
 
 
 def person_image() -> Image.Image:
@@ -95,3 +95,22 @@ def test_error_payload_has_no_internals(settings):
     payload = caught.value.payload()
     assert set(payload) == {"error"}
     assert "Traceback" not in str(payload)
+
+
+def test_clip_features_are_unwrapped_for_both_transformers_shapes():
+    """transformers 5.x returns a model output object, 4.x a plain tensor."""
+
+    class Tensorish:
+        def norm(self, dim=-1, keepdim=True):
+            return 1.0
+
+    class Output:
+        pooler_output = Tensorish()
+
+    tensor = Tensorish()
+    assert _feature_tensor(tensor) is tensor
+    assert _feature_tensor(Output()) is Output.pooler_output
+    assert _feature_tensor((tensor,)) is tensor
+    with pytest.raises(TryOnError) as caught:
+        _feature_tensor(object())
+    assert caught.value.code == "clip_features_unavailable"
