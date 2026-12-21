@@ -1,4 +1,4 @@
-# Runtime dependencies, as floors rather than tested pins.
+# Runtime dependencies, pinned to the versions this repo is tested with.
 #
 # The service (src/tryon/service.py, gates.py, scoring.py) needs the first
 # group. The model needs the second: FASHN VTON v1.5, its human parser, and
@@ -7,22 +7,25 @@
 # Install the model from source the first time, because it is not on PyPI:
 #   pip install -r requirements.txt
 #   python scripts/download_weights.py --weights-dir ./weights
+#
+# onnxruntime-gpu is pinned for the GPU box this project targets; on a machine
+# with no NVIDIA GPU, use onnxruntime==1.23.2 instead (same version).
 
-fastapi>=0.110
-uvicorn>=0.27
-python-multipart>=0.0.9
-Pillow>=10
-numpy>=1.24
+fastapi==0.162.5
+uvicorn==0.54.0
+python-multipart==0.0.32
+Pillow==12.3.0
+numpy==2.2.6
 
 # --- the try-on model ---
-torch>=2.0
-torchvision>=0.15
-onnxruntime-gpu>=1.17
-transformers>=4.40
-huggingface_hub>=0.23
-fashn-human-parser>=1.0
-fashn-vton @ git+https://github.com/fashn-AI/fashn-vton-1.5.git
+torch==2.14.1
+torchvision==0.29.2
+onnxruntime-gpu==1.23.2
+transformers==5.20.2
+huggingface_hub==2.8.0
+fashn-human-parser==0.1.1
+fashn-vton @ git+https://github.com/fashn-AI/fashn-vton-1.5.git@194a30deb69ebf9acc445a13a8695a0d85aa16ea
 
 # --- tests ---
-pytest>=8
-httpx>=0.27
+pytest==9.2.0
+httpx==0.29.0
