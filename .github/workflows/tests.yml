@@ -1,0 +1,30 @@
+# A red run here means the service contract broke: a gate stopped refusing what
+# it must refuse, /health changed, an image helper started cropping or accepting
+# junk, or the body-preservation score stopped reacting. The model is faked, so
+# a red run is never about output quality. See tests/README.md.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the service dependencies and the test tools
+        run: >-
+          pip install
+          fastapi==0.162.5
+          python-multipart==0.0.32
+          Pillow==12.3.0
+          numpy==2.2.6
+          pytest==9.2.0
+          httpx==0.29.0
+      - name: Run the tests
+        run: python -m pytest tests -q
